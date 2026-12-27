@@ -3,6 +3,7 @@ import { Volume2, VolumeX, X, RotateCcw, LogOut, SlidersHorizontal } from 'lucid
 import type { QualityLevel } from '../shared/protocol.ts';
 
 export type TouchMode = 'auto' | 'on' | 'off';
+export type TouchLayout = 'dpad' | 'joystick';
 
 interface SettingsModalProps {
   open: boolean;
@@ -12,12 +13,14 @@ interface SettingsModalProps {
   sfxVolume: number;
   quality: QualityLevel;
   touchMode: TouchMode;
+  touchLayout: TouchLayout;
   onClose: () => void;
   onToggleMute: () => void;
   onAmbienceChange: (v: number) => void;
   onSfxChange: (v: number) => void;
   onQualityChange: (q: QualityLevel) => void;
   onTouchModeChange: (m: TouchMode) => void;
+  onTouchLayoutChange: (layout: TouchLayout) => void;
   onLeaveMatch?: () => void;
 }
 
@@ -29,12 +32,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   sfxVolume,
   quality,
   touchMode,
+  touchLayout,
   onClose,
   onToggleMute,
   onAmbienceChange,
   onSfxChange,
   onQualityChange,
   onTouchModeChange,
+  onTouchLayoutChange,
   onLeaveMatch,
 }) => {
   if (!open) return null;
@@ -158,13 +163,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               ))}
             </div>
+            {touchMode !== 'off' && (
+              <div className="pt-1">
+                <div className="mb-1.5 text-xs text-amber-100/75">Touch Steering Style</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'dpad', label: 'Left / Right / Up / Down' },
+                      { id: 'joystick', label: 'Joystick' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => onTouchLayoutChange(opt.id)}
+                      className={`rounded-lg py-2 px-2 text-xs font-semibold transition-colors cursor-pointer ${
+                        touchLayout === opt.id
+                          ? 'bg-amber-400 text-[#1b1228]'
+                          : 'bg-amber-100/8 text-amber-100/80 hover:bg-amber-100/16 border border-amber-200/15'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Quick Controls Reference */}
           <div className="border-t border-amber-200/12 pt-4 text-xs text-amber-100/75 space-y-1">
             <div className="font-semibold text-amber-200">Controls</div>
             <div>Desktop: WASD or Arrows to fly · Space to wind boost · E to collect/interact · Drag sky to look</div>
-            <div>Mobile: Left joystick to steer · Right buttons to boost &amp; pull nearby stars · Drag sky to look</div>
+            <div>Mobile / Tablet: Left, Right, Up, Down arrows (or joystick) · Double-tap sky to boost · Right buttons for Pull &amp; Boost</div>
           </div>
         </div>
 

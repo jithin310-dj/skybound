@@ -58,7 +58,8 @@ import {
   type PlayerProgress,
 } from './game/progression.ts';
 import { VirtualJoystick } from './components/VirtualJoystick.tsx';
-import { SettingsModal, type TouchMode } from './components/SettingsModal.tsx';
+import { TouchDPad } from './components/TouchDPad.tsx';
+import { SettingsModal, type TouchLayout, type TouchMode } from './components/SettingsModal.tsx';
 import { KiteCustomizerModal } from './components/KiteCustomizerModal.tsx';
 import { DailyRewardsModal } from './components/DailyRewardsModal.tsx';
 
@@ -90,10 +91,13 @@ function detectInitialQuality(): QualityLevel {
 
 function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
+  const coarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   return (
+    coarsePointer ||
     'ontouchstart' in window ||
     navigator.maxTouchPoints > 0 ||
-    window.innerWidth < 860
+    window.innerWidth < 1024
   );
 }
 
@@ -145,12 +149,26 @@ export default function App() {
   const [sfxVolume, setSfxVolume] = useState(0.78);
   const [quality, setQuality] = useState<QualityLevel>(detectInitialQuality);
   const [touchMode, setTouchMode] = useState<TouchMode>('auto');
+  const [touchLayout, setTouchLayout] = useState<TouchLayout>(() => {
+    try {
+      const saved = localStorage.getItem('skybound_touch_layout');
+      return saved === 'joystick' ? 'joystick' : 'dpad';
+    } catch {
+      return 'dpad';
+    }
+  });
   const [isTouchDevice, setIsTouchDevice] = useState(detectTouchDevice);
 
-  // Input refs for keyboard + joystick + touch camera orbit
+  // Input refs for keyboard + joystick/d-pad + touch camera orbit + double-tap boost
   const keysRef = useRef<Set<string>>(new Set());
   const joyRef = useRef({ x: 0, y: 0 });
   const boostHeldRef = useRef(false);
+  const boostBtnHeldRef = useRef(false);
+  const boostBurstActiveRef = useRef(false);
+  const boostDoubleTapHeldPointerRef = useRef<number | null>(null);
+  const doubleTapTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
+  const boostEnergyRef = useRef(1);
   const camOrbitRef = useRef({ yaw: 0, pitch: 0, dragging: false, lastX: 0, lastY: 0, pointerId: -1 });
   const lastCountdownRef = useRef<number>(-1);
   const bannerTimerRef = useRef<number | null>(null);
@@ -215,6 +233,14 @@ export default function App() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('skybound_touch_layout', touchLayout);
+    } catch {
+      // ignore
+    }
+  }, [touchLayout]);
+
   // Mount Three.js engine & audio once
   useEffect(() => {
     const mount = canvasMountRef.current;
@@ -233,6 +259,7 @@ export default function App() {
         socketRef.current?.emit('player:update', update);
       },
       onLocalHudTick: (energy, spd, alt) => {
+        boostEnergyRef.current = energy;
         setBoostEnergy(energy);
         setSpeedKmh(spd);
         setAltitudeM(alt);
@@ -360,6 +387,7 @@ export default function App() {
       window.removeEventListener('keydown', unlockAudio);
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
       if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+      if (doubleTapTimerRef.current) window.clearTimeout(doubleTapTimerRef.current);
       socket.disconnect();
       engine.dispose();
       audio.dispose();
@@ -405,7 +433,10 @@ export default function App() {
     const moveX = Math.max(-1, Math.min(1, kx + joyRef.current.x));
     const moveY = Math.max(-1, Math.min(1, ky + joyRef.current.y));
     const boosting =
+      boostBtnHeldRef.current ||
       boostHeldRef.current ||
+      boostBurstActiveRef.current ||
+      boostDoubleTapHeldPointerRef.current !== null ||
       keys.has('Space') ||
       keys.has('ShiftLeft') ||
       keys.has('ShiftRight');
@@ -418,6 +449,56 @@ export default function App() {
       cameraPitchOffset: camOrbitRef.current.pitch,
     });
   }, []);
+
+  const refreshBoostVisual = useCallback(() => {
+    const active =
+      boostBtnHeldRef.current ||
+      boostBurstActiveRef.current ||
+      boostDoubleTapHeldPointerRef.current !== null;
+    boostHeldRef.current = active;
+    setBoostHeld(active);
+    syncControls();
+  }, [syncControls]);
+
+  const clearAllBoostStates = useCallback(() => {
+    if (doubleTapTimerRef.current) {
+      window.clearTimeout(doubleTapTimerRef.current);
+      doubleTapTimerRef.current = null;
+    }
+    boostBtnHeldRef.current = false;
+    boostBurstActiveRef.current = false;
+    boostDoubleTapHeldPointerRef.current = null;
+    boostHeldRef.current = false;
+    setBoostHeld(false);
+    syncControls();
+  }, [syncControls]);
+
+  const triggerDoubleTapBoost = useCallback(
+    (pointerId: number) => {
+      if (room?.phase !== 'playing' || boostEnergyRef.current <= 0.08) return;
+      audioRef.current?.unlock();
+      audioRef.current?.playBoost();
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(18);
+        } catch {
+          // ignore on unsupported devices
+        }
+      }
+      boostBurstActiveRef.current = true;
+      boostDoubleTapHeldPointerRef.current = pointerId;
+      refreshBoostVisual();
+      pushToast('Boost!', 'boost');
+
+      if (doubleTapTimerRef.current) window.clearTimeout(doubleTapTimerRef.current);
+      doubleTapTimerRef.current = window.setTimeout(() => {
+        doubleTapTimerRef.current = null;
+        boostBurstActiveRef.current = false;
+        refreshBoostVisual();
+      }, 1150);
+    },
+    [pushToast, refreshBoostVisual, room?.phase]
+  );
 
   const triggerCollectPulse = useCallback(() => {
     if (pulseCooldown || room?.phase !== 'playing') return;
@@ -461,9 +542,7 @@ export default function App() {
     const onBlur = () => {
       keysRef.current.clear();
       joyRef.current = { x: 0, y: 0 };
-      boostHeldRef.current = false;
-      setBoostHeld(false);
-      syncControls();
+      clearAllBoostStates();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -474,11 +553,22 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [room?.phase, syncControls, triggerCollectPulse]);
+  }, [clearAllBoostStates, room?.phase, syncControls, triggerCollectPulse]);
 
-  // Camera drag handlers on open 3D viewport
+  // Camera drag + double-tap-to-boost handlers on open 3D viewport
   const onViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (room?.phase !== 'playing') return;
+
+    const now = performance.now();
+    const prev = lastTapRef.current;
+    const dist = Math.hypot(e.clientX - prev.x, e.clientY - prev.y);
+    if (now - prev.time <= 320 && dist <= 72) {
+      lastTapRef.current = { time: 0, x: 0, y: 0 };
+      triggerDoubleTapBoost(e.pointerId);
+    } else {
+      lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+    }
+
     camOrbitRef.current.dragging = true;
     camOrbitRef.current.pointerId = e.pointerId;
     camOrbitRef.current.lastX = e.clientX;
@@ -495,6 +585,10 @@ export default function App() {
     syncControls();
   };
   const onViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (boostDoubleTapHeldPointerRef.current === e.pointerId) {
+      boostDoubleTapHeldPointerRef.current = null;
+      refreshBoostVisual();
+    }
     if (camOrbitRef.current.pointerId === e.pointerId) {
       camOrbitRef.current.dragging = false;
       camOrbitRef.current.pointerId = -1;
@@ -651,6 +745,7 @@ export default function App() {
   };
 
   const handleLeaveRoom = () => {
+    clearAllBoostStates();
     socketRef.current?.emit('room:leave');
     engineRef.current?.clearMatchEntities();
     setRoom(null);
@@ -678,9 +773,8 @@ export default function App() {
 
   const setBoostButton = (pressed: boolean) => {
     audioRef.current?.unlock();
-    boostHeldRef.current = pressed;
-    setBoostHeld(pressed);
-    syncControls();
+    boostBtnHeldRef.current = pressed;
+    refreshBoostVisual();
   };
 
   // Ranked leaderboard
@@ -1347,15 +1441,25 @@ export default function App() {
             ))}
           </div>
 
-          {/* Bottom Controls Area: Mobile Joystick + Boost + Collect */}
-          <div className="flex items-end justify-between pb-1 sm:pb-2">
+          {/* Bottom Controls Area: Mobile/Tablet Arrows or Joystick + Boost + Collect */}
+          <div className="flex items-end justify-between gap-2 pb-1 sm:pb-2">
             {showTouchControls ? (
               <div className="pointer-events-auto">
-                <VirtualJoystick onChange={handleJoystickChange} />
+                {touchLayout === 'dpad' ? (
+                  <TouchDPad onChange={handleJoystickChange} />
+                ) : (
+                  <VirtualJoystick onChange={handleJoystickChange} />
+                )}
               </div>
             ) : (
               <div className="festival-hud rounded-lg px-3 py-1.5 text-[11px] text-amber-100/70">
                 WASD / Arrows fly · Space boost · E collect · Drag sky to look
+              </div>
+            )}
+
+            {showTouchControls && (
+              <div className="hidden sm:block mb-2 text-center text-[11px] font-medium text-amber-100/80 drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+                Double-tap sky to boost
               </div>
             )}
 
@@ -1614,12 +1718,14 @@ export default function App() {
         sfxVolume={sfxVolume}
         quality={quality}
         touchMode={touchMode}
+        touchLayout={touchLayout}
         onClose={() => setSettingsOpen(false)}
         onToggleMute={() => setMuted((m) => !m)}
         onAmbienceChange={setAmbienceVolume}
         onSfxChange={setSfxVolume}
         onQualityChange={setQuality}
         onTouchModeChange={setTouchMode}
+        onTouchLayoutChange={setTouchLayout}
         onLeaveMatch={handleLeaveRoom}
       />
     </div>
