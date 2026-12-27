@@ -1,0 +1,6 @@
+{
+  "name": "SKYBOUND – The Great Kite Festival",
+  "description": "A 3D multiplayer Indian Makar Sankranti kite festival game with realistic wind physics, rooftop skylines, golden sunset skies, festival stars, storm clouds, and mobile-friendly touch controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
