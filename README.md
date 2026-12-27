@@ -5,7 +5,7 @@ A real-time 3D multiplayer game celebrating India's harvest and kite festivals �
 Soar across sunlit animated Indian rooftops, ride thermal wind boost rings, dodge thunderclouds, collect glowing festival stars and rare golden kites, customize your *patang*, and compete with 2–4 players in a dramatic 3-minute sunset match culminating in live fireworks.
 
 > **Round 2 Submission – Festival-Based Game Development Challenge** (Individual / Solo Entry)
-> - **Live Game:** *(Publish via your deployment platform and paste your final public URL here before submitting)*
+> - **Live Game:** *https://skybound-the-great-kite-festival.ai.studio/*
 > - **Architecture & Protocol Docs:** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 > - **License:** [MIT](./LICENSE)
 
