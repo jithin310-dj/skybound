@@ -1,7 +1,9 @@
 {
-  "name": "react-example",
+  "name": "skybound-kite-festival",
+  "description": "3D online multiplayer Indian Makar Sankranti kite festival game built with Three.js, React, Express, and Socket.IO.",
+  "license": "MIT",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
